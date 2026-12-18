@@ -232,23 +232,17 @@ form; equivalently `cd src/itbench-aa && uv run itbench-aa`). Flags:
 
 ## Comparison with Original Benchmark (Parity)
 
-**Runs pending.** The parity experiment is implemented end to end -- shared Stirrup loop, Harbor-side agent,
-original-side runner, cross-grader, summarizer, all under [`parity/`](parity) -- but no model runs have been made
-yet, so no scores exist. The run plan (agents, model, number of runs, judge) is awaiting sign-off from the adapters
-team. When the protocol under [Reproduction](#reproduction-protocol) completes, results will be recorded here and in
-[`parity_experiment.json`](parity_experiment.json). The [oracle gate](#oracle-verification) is a deterministic
-replay with no model runs, so it is reported separately and is not parity evidence; likewise the judge-vs-rules
-agreement from the cross-grade below is grader validation, reported alongside the parity table rather than as part
-of it.
+**PASS (2026-12-18).** The original and Harbor run-score ranges overlap: 35.62–54.58% and 40.83–55.42%,
+respectively. Both sides completed three runs of all 40 public scenarios. Scores are mean ± sample SEM.
+Individual run scores are in [`parity_experiment.json`](parity_experiment.json). The [oracle gate](#oracle-verification)
+and judge-vs-rules agreement are separate checks, not parity evidence.
 
 | Agent | Model | Metric | Number of Runs | Dataset Size | Original Benchmark Performance | Harbor Adapter Performance |
 |-------|-------|--------|----------------|--------------|--------------------------------|----------------------------|
-| stirrup@0.2.0 | claude-haiku-4-5-20251001 | avg. precision at full recall | 3 (planned) | 40 (100%) | pending | pending |
-| claude-code@2.1.289 | claude-haiku-4-5-20251001 | avg. precision at full recall | 3 (planned) | 40 (100%) | N/A | pending |
+| stirrup@0.2.0 | claude-haiku-5-5 | avg. precision at full recall | 3 | 40 (100% of public split) | 44.4% ± 5.5% | 47.3% ± 4.3% |
 
-Scores will be reported as mean ± sample SEM over 3 runs per side. The original benchmark only runs Stirrup, so the
-standard-agent row (a Harbor CLI agent on the same model; the claude-code version is re-confirmed from the job's
-`agent_info` at run time) has no original-side figure; it shows the adapter works beyond Stirrup.
+No Harbor-only standard-agent result is reported. AA's setup runs Stirrup, so a standard-agent run would not
+have a matched original-side score.
 
 **Why not compare with the leaderboard.** AA publishes one score per model over all 59 tasks, with no per-task or
 public-only breakdown, so the leaderboard gives no reference figure for the 40 public tasks this adapter covers. Its
@@ -260,22 +254,30 @@ setup.
 [`src/itbench_aa/stirrup_runner.py`](src/itbench_aa/stirrup_runner.py), loop shape per
 [Harness](#deviations-from-the-upstream-references) -- on byte-identical images: the original side
 (`parity/original_run.py`) starts its container from the same image Harbor builds for that task, replicating AA's
-`cp -a /workspace/. /home/user/` layout and AA's generation prompt verbatim (`parity/original_prompt.md`). Model
-and dataset revision are the same on both sides; package versions inside the image match on both sides but differ
+`cp -a /workspace/. /home/user/` layout and AA's generation prompt verbatim (`parity/original_prompt.md`). Both sides
+use `anthropic/claude-haiku-5-5` and dataset revision `76df38a82288f75ba9e41dc8c515033332497473`. Package versions inside the image match on both sides but differ
 from those named in AA's published prompt -- a known, documented asymmetry (see
 [Deviations](#deviations-from-the-upstream-references)). The two dimensions the parity run measures are the prompt
 (AA's verbatim vs the ported `instruction.md`, every delta listed under
 [Deviations](#deviations-from-the-upstream-references)) and the grader (judge vs code rules).
 
-**Grading: a 2×2 cross-matrix.** `parity/cross_grade.py` grades each side's answers with *both* graders. The
-official cells for the overlap test are original × AA judge (GPT-5.5, medium reasoning, AA's published
-normalization prompt) and harbor × code rules (the task's own grader); the off-diagonal cells isolate the
-grading-method delta in each direction. Judge responses are content-hash cached in the local (gitignored)
-`parity/results/`, so re-grading is auditable and adds no cost; the raw `cross_grade.json` and `original_run*.json`
-artifacts get published with the parity PR, not committed here.
+**Grading: 2×2 cross-grade.** Each cell contains 120 scores. The bold diagonal is the official parity comparison;
+the other cells show the effect of changing graders on the same submissions.
 
-**Pass criterion.** Harbor's rule: the run-score ranges of the two sides must overlap. Any non-overlap is treated as
-an adaptation error and investigated before results are reported.
+| Submissions | AA judge (GPT-5.5, medium) | Code rules |
+|---|---:|---:|
+| Original | **44.44%** | 41.94% |
+| Harbor | 51.46% | **47.29%** |
+
+The judge gave more credit than the rules on 8 of 240 trials evaluated by both methods. Six were the same
+`ad`/`adservice` Schedule mapping in `scenario-29`, once per repeat on each side. In the other two, the judge
+accepted a wrong namespace (`scenario-22`, Harbor run 1) or a Deployment in place of an HPA (`scenario-38`,
+Harbor run 3). Two Harbor run-1 trials (`scenario-19` and `scenario-40`) did not submit an answer and scored
+zero under both graders. They are not disagreements.
+
+Harbor run 1 was regraded offline with the final matcher. Runs 2 and 3 used that matcher in their verifiers.
+The original judge verdicts and raw Harbor rewards were preserved. Raw results and cached verdicts are kept
+outside this repository for the pending parity artifact upload.
 
 ### Oracle verification
 
@@ -294,8 +296,9 @@ results are in [GRADING.md](GRADING.md#oracle-verification).
 
 ### Reproduction protocol
 
-Sanity on 5 tasks, then one full run, then three full runs -- both sides advanced together in that order. The three
-reported runs are three separate Harbor jobs, not one `-k 3` job, because `cross_grade.py`/`summarize.py` bucket one
+This experiment used scenarios 1–3 for sanity, below the guide's five-task minimum. Sanity scores are not reported.
+Both sides completed one full pilot before two additional repeats, with concurrency capped at three. The three
+reported Harbor repeats are separate jobs, not one `-k 3` job. `cross_grade.py` and `summarize.py` use one
 run per job directory. Real runs need parity API keys exported per
 [adapters/parity_api_instructions.md](../parity_api_instructions.md), and generation pinned with `--hf-revision`
 (see [Usage](#usage-create-task-directories)). Everything else -- side-by-side commands for both sides, the
@@ -303,9 +306,10 @@ staging step, cross-grading, the summarizer -- is in [parity/README.md](parity/R
 
 **Links:** [AA methodology](https://artificialanalysis.ai/methodology/intelligence-benchmarking#itbench-aa) ·
 [dataset](https://huggingface.co/datasets/ArtificialAnalysis/ITBench-AA) ·
-[Stirrup harness](https://github.com/ArtificialAnalysis/Stirrup) · adapter PR: harbor-framework/adapters PR TBD
-(migrated from [harbor-framework/harbor#3403](https://github.com/harbor-framework/harbor/pull/3403), which carries
-the original review history and oracle-run evidence) · dataset PR and HuggingFace parity PR: pending parity runs.
+[Stirrup harness](https://github.com/ArtificialAnalysis/Stirrup) ·
+[adapter PR #14](https://github.com/harbor-framework/adapters/pull/14) ·
+[original review and oracle evidence](https://github.com/harbor-framework/harbor/pull/3403) ·
+dataset registration and Hugging Face parity artifact upload: pending.
 
 ## Notes & Caveats
 
@@ -321,8 +325,7 @@ always name the same entity. AA's published judge prompt reads the same groups; 
   group; this adapter decides with fixed code rules written from AA's published judge instructions, so grading runs
   offline.
   - Direction: code only accepts matches its rules anticipate, so scores should be at or below AA's for the same
-    answer. The exception is the matcher's [documented widenings and workload equivalence (rules 2, 3, 6,
-    7)](GRADING.md#what-counts-as-a-correct-entity), which accept some cases an answer-key filter names only
+    answer. The exception is the matcher's [documented widenings and equivalences (rules 2–4, 6, 7)](GRADING.md#what-counts-as-a-correct-entity), which accept some cases an answer-key filter names only
     indirectly -- a superset AA's judge may or may not grant.
   - The delta is measured, not asserted: the 2×2 cross-grade matrix grades both directions (see
     [Parity](#comparison-with-original-benchmark-parity)).

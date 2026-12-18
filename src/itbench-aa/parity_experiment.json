@@ -2,12 +2,12 @@
   {
     "adapter_name": "itbench-aa",
     "agent": "stirrup@0.2.0",
-    "model": "claude-haiku-4-5-20251001",
-    "date": null,
+    "model": "anthropic/claude-haiku-5-5",
+    "date": "2026-12-18",
     "adapted_benchmark_size": 40,
     "parity_benchmark_size": 40,
-    "number_of_runs": null,
-    "notes": "Parity plan awaiting adapters-team sign-off; date, number_of_runs and metrics are filled after 3 runs per side (sanity 5 tasks -> 1 full -> 3 full, both sides together). Both sides run the same stirrup==0.2.0 loop code (src/itbench_aa/stirrup_runner.py) inside the same Harbor-built task images. Reward is the deterministic code-rule grader; at parity time cross_grade.py grades both sides with both graders (official cells: original x AA judge [GPT-5.5, medium, prompt captured 2026-09-24] and harbor x code rules; off-diagonal cells isolate the grading-method delta). Oracle (40/40) and the judge-vs-rules agreement cells are reported separately from the parity scores and are not parity evidence. Protocol: src/itbench-aa/parity/README.md.",
+    "number_of_runs": 3,
+    "notes": "PASS under Harbor's run-score range-overlap criterion. Three full repeats per side on the 40 public scenarios (dataset revision 76df38a82288f75ba9e41dc8c515033332497473). Both sides used Stirrup 0.2.0 with the same Haiku 5.5 model and concurrency 3. Harbor version: 0.27.0. Official scores: local AA reproduction with GPT-5.5 medium and AA's normalization prompt, versus Harbor with the code grader. Harbor run 1 was regraded offline with the same final matcher used by runs 2 and 3; raw rewards and judge verdicts were preserved. Sanity covered scenarios 1–3, below the guide's five-task minimum, and is excluded from parity. No standard-agent result is reported. Dataset registration and parity artifact upload are pending.",
     "original_parity_repo": "https://github.com/DanielBlei/adapters/tree/itbench-aa-adapter/src/itbench-aa/parity/",
     "parity_between": "harbor adapter x original",
     "adapter_pr": [
@@ -19,37 +19,10 @@
       {
         "benchmark_name": "ITBench-AA",
         "metric": "avg. precision at full recall",
-        "original": "pending",
-        "harbor": "pending",
-        "original_runs": [],
-        "harbor_runs": []
-      }
-    ]
-  },
-  {
-    "adapter_name": "itbench-aa",
-    "agent": "claude-code@2.1.289",
-    "model": "claude-haiku-4-5-20251001",
-    "date": null,
-    "adapted_benchmark_size": 40,
-    "parity_benchmark_size": 40,
-    "number_of_runs": null,
-    "notes": "Standard-agent row: shows the adapter works beyond Stirrup. The original benchmark runs only Stirrup, so there is no original-side figure ('N/A'). claude-code planned pin 2.1.289; the exact installed version is re-confirmed from the job's agent_info at run time. Runs pending team sign-off.",
-    "original_parity_repo": "https://github.com/DanielBlei/adapters/tree/itbench-aa-adapter/src/itbench-aa/parity/",
-    "parity_between": "harbor adapter x original",
-    "adapter_pr": [
-      "https://github.com/harbor-framework/adapters/pull/14"
-    ],
-    "dataset_pr": null,
-    "parity_pr": null,
-    "metrics": [
-      {
-        "benchmark_name": "ITBench-AA",
-        "metric": "avg. precision at full recall",
-        "original": "N/A",
-        "harbor": "pending",
-        "original_runs": [],
-        "harbor_runs": []
+        "original": "44.4% ± 5.5%",
+        "harbor": "47.3% ± 4.3%",
+        "original_runs": [43.12, 35.62, 54.58],
+        "harbor_runs": [40.83, 55.42, 45.62]
       }
     ]
   }
