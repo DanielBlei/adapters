@@ -375,34 +375,28 @@ class StirrupAgent(BaseAgent):
     # -- trajectory ---------------------------------------------------------
 
     async def _publish_trajectory(self, environment: BaseEnvironment) -> None:
-        """Copy the dumped ATIF trajectory into the conventional artifacts
-        publish dir (``/logs/artifacts/agent/``).
+        """Upload the host ATIF trajectory to the agent's artifact directory.
 
-        The separate verifier sandbox receives only declared task artifacts
-        plus the convention dir: ``/logs/agent`` is bind-mounted into the
-        agent container alone, and declaring it as a task artifact is
-        forbidden (harbor lint ``artifact-log-overlap``). Publishing the
-        trajectory through the convention dir -- collected automatically and
-        re-materialized at the same path in the verifier -- is what lets
-        grade.py keep its transcript-derived diagnostics (turn_count, the
-        answer-recovery fallback) in separate-verifier mode. Best-effort by
-        design: a publish failure costs those diagnostics, never the run.
+        Host logs are not mounted by default. Upload the file before Harbor
+        collects ``/logs/artifacts`` for the separate verifier. A publish
+        failure must not abort the run or prevent grading a submitted answer.
         """
-        source = f"{self.environment_logs_dir}/trajectory.json"
-        target = "/logs/artifacts/agent/trajectory.json"
+        target_dir = "/logs/artifacts/agent"
+        target = f"{target_dir}/trajectory.json"
         try:
-            result = await environment.exec(
-                command=f"mkdir -p /logs/artifacts/agent && cp {source} {target}"
+            result = await environment.exec(command=f"mkdir -p {target_dir}")
+            if result.return_code != 0:
+                logger.warning(
+                    "trajectory publish mkdir exited %s: %s",
+                    result.return_code,
+                    result.stderr,
+                )
+                return
+            await environment.upload_file(
+                source_path=self.logs_dir / "trajectory.json", target_path=target
             )
         except Exception:
-            logger.debug("trajectory publish to %s failed", target, exc_info=True)
-            return
-        if result.return_code != 0:
-            logger.debug(
-                "trajectory publish exited %s: %s",
-                result.return_code,
-                getattr(result, "stderr", None),
-            )
+            logger.warning("trajectory publish to %s failed", target, exc_info=True)
 
     def _build_steps(self, history: list[list[Any]]) -> list[Step]:
         """Map stirrup message history to ATIF steps.

@@ -102,7 +102,9 @@ uv run --project src/itbench-aa --group parity python \
 
 ### 4. Grading
 
-Stage the Harbor-side answers for the two judge cells first: copy each full-run trial's
+Stage the Harbor-side answers for the two judge cells first. Check each job has at most one
+numeric reward per task for the selected agent. Both parity scripts reject a second scored
+attempt and report both paths. Ignore unscored attempts when staging. Copy the scored trial's
 `<trial>/artifacts/workspace/answer.json` (collected via the task's `artifacts` declaration) to
 `results/answers/<task-id>__run<k>__harbor.json`. Number the three Harbor jobs k=1..3 (chronological is simplest);
 one k per job directory, applied to all its trials. The pairing of k with the original side's `run_index` carries

@@ -191,6 +191,43 @@ def test_load_harbor_job_rewards_filters(fixtures: dict[str, Any]):
     assert runs == {"1": {"scenario-a": 0.0, "scenario-b": 1.0}}
 
 
+@pytest.mark.parametrize("reward", [0.0, 1.0])
+@pytest.mark.parametrize("suffix", ["A0", "Z9"])
+def test_harbor_loaders_reject_duplicate_scored_trials(fixtures, reward, suffix):
+    jobs = fixtures["jobs"]
+    first = jobs / "1" / "scenario-a__T1" / "result.json"
+    trial = f"scenario-a__{suffix}"
+    _write_trial(jobs, "1", trial, _trial_result("scenario-a", "stirrup", reward))
+    duplicate = jobs / "1" / trial / "result.json"
+
+    for load in (cross_grade.load_harbor_job_rewards, summarize.load_harbor_runs):
+        with pytest.raises(ValueError, match="duplicate scored trials") as exc_info:
+            load(jobs, "stirrup")
+        message = str(exc_info.value)
+        assert "job '1' for 'scenario-a'" in message
+        assert str(first) in message
+        assert str(duplicate) in message
+
+
+def test_harbor_loaders_ignore_unscored_retry_and_other_agent(fixtures):
+    jobs = fixtures["jobs"]
+    _write_trial(
+        jobs, "1", "scenario-a__Z8", _trial_result("scenario-a", "stirrup", None)
+    )
+    _write_trial(
+        jobs, "1", "scenario-a__Z9", _trial_result("scenario-a", "claude-code", 1.0)
+    )
+
+    trials = summarize.load_harbor_scored_trials(jobs, "stirrup")
+    assert trials["1"]["scenario-a"] == (
+        0.0,
+        jobs / "1" / "scenario-a__T1" / "result.json",
+    )
+    expected = {"scenario-a": 0.0, "scenario-b": 1.0}
+    assert cross_grade.load_harbor_job_rewards(jobs, "stirrup")["1"] == expected
+    assert summarize.load_harbor_runs(jobs, "stirrup")["1"] == expected
+
+
 def test_load_harbor_answers_uses_side_suffix(fixtures: dict[str, Any]):
     answers, broken = cross_grade.load_harbor_answers(fixtures["harbor_answers"])
     assert list(answers) == [("scenario-a", 1)]

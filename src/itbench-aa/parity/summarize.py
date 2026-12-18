@@ -58,17 +58,15 @@ BENCHMARK_NAME = "ITBench-AA"
 MISSING = "N/A"
 
 
-def load_harbor_runs(
+def load_harbor_scored_trials(
     jobs_dir: Path, agent_filter: str | None = None
-) -> dict[str, dict[str, float]]:
-    """{job_dir_name: {task_id: reward}} from trial result.json files.
+) -> dict[str, dict[str, tuple[float, Path]]]:
+    """Map each job and task to its one numeric reward and result path.
 
-    Same traversal as ``cross_grade.load_harbor_job_rewards`` (kept local to
-    keep summarize standalone): job-level ``result.json`` files lack
-    ``trial_name`` and are skipped; trials without a numeric reward are
-    skipped and counted.
+    Keep jobs with only unscored attempts visible for completeness checks.
+    Reject two scored attempts instead of choosing one by directory order.
     """
-    runs: dict[str, dict[str, float]] = {}
+    runs: dict[str, dict[str, tuple[float, Path]]] = {}
     for result_path in sorted(jobs_dir.glob("*/*/result.json")):
         try:
             result = json.loads(result_path.read_text(encoding="utf-8"))
@@ -83,14 +81,30 @@ def load_harbor_runs(
         # for the selected agent is seen: a job whose trials ALL lack a
         # reward must still surface as a run with a full task gap, not
         # silently vanish from the summary.
-        run = runs.setdefault(result_path.parent.parent.name, {})
+        job_name = result_path.parent.parent.name
+        run = runs.setdefault(job_name, {})
         rewards = (result.get("verifier_result") or {}).get("rewards") or {}
         reward = rewards.get("reward")
         if not isinstance(reward, (int, float)):
             continue
         task_id = str(result.get("task_name") or "").split("__", 1)[-1]
-        run[task_id] = float(reward)
+        if task_id in run:
+            raise ValueError(
+                f"duplicate scored trials in Harbor job {job_name!r} for {task_id!r}: "
+                f"{run[task_id][1]} and {result_path}"
+            )
+        run[task_id] = (float(reward), result_path)
     return runs
+
+
+def load_harbor_runs(
+    jobs_dir: Path, agent_filter: str | None = None
+) -> dict[str, dict[str, float]]:
+    """Load job rewards for the summary, including jobs with no scores."""
+    return {
+        job: {task: score for task, (score, _) in trials.items()}
+        for job, trials in load_harbor_scored_trials(jobs_dir, agent_filter).items()
+    }
 
 
 def load_original_runs(cross_grade_path: Path) -> dict[str, dict[str, float]]:
@@ -346,7 +360,10 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     logging.basicConfig(level=logging.DEBUG if args.verbose else logging.INFO)
 
-    harbor_runs = load_harbor_runs(args.jobs_dir, args.agent)
+    try:
+        harbor_runs = load_harbor_runs(args.jobs_dir, args.agent)
+    except ValueError as exc:
+        parser.error(str(exc))
     if not harbor_runs:
         parser.error(
             f"no {args.agent!r} trial rewards found under {args.jobs_dir}/*/*/result.json"

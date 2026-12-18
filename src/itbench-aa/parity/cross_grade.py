@@ -57,6 +57,7 @@ from judge import (
     read_cache,
     resolved_base_url,
 )
+from summarize import load_harbor_scored_trials
 
 logger = logging.getLogger(__name__)
 
@@ -124,30 +125,12 @@ def load_harbor_answers(
 def load_harbor_job_rewards(
     jobs_dir: Path, agent_filter: str | None = None
 ) -> dict[str, dict[str, float]]:
-    """Trial rewards keyed {job_dir_name: {task_id: reward}} from
-    ``jobs/*/*/result.json`` (TrialResult.verifier_result.rewards["reward"]).
-    The job directory name is the run label. Trials without a numeric reward
-    (crashed verifier etc.) are skipped."""
-    runs: dict[str, dict[str, float]] = {}
-    for result_path in sorted(jobs_dir.glob("*/*/result.json")):
-        try:
-            result = json.loads(result_path.read_text(encoding="utf-8"))
-        except (json.JSONDecodeError, OSError):
-            continue
-        if not isinstance(result, dict) or "trial_name" not in result:
-            continue  # the job-level result.json has no trial_name
-        agent_name = (result.get("agent_info") or {}).get("name")
-        if agent_filter is not None and agent_name != agent_filter:
-            continue
-        rewards = (result.get("verifier_result") or {}).get("rewards") or {}
-        reward = rewards.get("reward")
-        if not isinstance(reward, (int, float)):
-            continue
-        task_name = str(result.get("task_name") or "")
-        task_id = task_name.split("__", 1)[-1]
-        job_label = result_path.parent.parent.name
-        runs.setdefault(job_label, {})[task_id] = float(reward)
-    return runs
+    """Load job rewards for the matrix, omitting jobs with no scores."""
+    return {
+        job: {task: score for task, (score, _) in trials.items()}
+        for job, trials in load_harbor_scored_trials(jobs_dir, agent_filter).items()
+        if trials
+    }
 
 
 def _cell(per_run: dict[Any, dict[str, float]]) -> dict[str, Any]:
@@ -504,14 +487,17 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     logging.basicConfig(level=logging.DEBUG if args.verbose else logging.INFO)
 
+    try:
+        harbor_rewards = (
+            load_harbor_job_rewards(args.jobs_dir, args.agent) if args.jobs_dir else {}
+        )
+    except ValueError as exc:
+        parser.error(str(exc))
     original_records = load_original_records(args.original_results)
     harbor_answers, broken_answers = (
         load_harbor_answers(args.harbor_answers_dir)
         if args.harbor_answers_dir
         else ({}, set())
-    )
-    harbor_rewards = (
-        load_harbor_job_rewards(args.jobs_dir, args.agent) if args.jobs_dir else {}
     )
     config = JudgeClientConfig(model=args.judge_model)
     matrix = asyncio.run(

@@ -66,7 +66,7 @@ class RecordingBackend:
 
 
 class FakeHarborEnvironment:
-    """Minimal stand-in for harbor BaseEnvironment (exec + default_user)."""
+    """Minimal stand-in for harbor BaseEnvironment without host log mounts."""
 
     def __init__(
         self,
@@ -75,11 +75,19 @@ class FakeHarborEnvironment:
         stderr: str | None = None,
         return_code: int = 0,
         exc: BaseException | None = None,
+        upload_exc: Exception | None = None,
     ) -> None:
         self.default_user = default_user
         self.calls: list[dict[str, Any]] = []
+        self.uploads: dict[str, bytes] = {}
         self._exc = exc
+        self._upload_exc = upload_exc
         self._result = ExecResult(return_code=return_code, stdout=stdout, stderr=stderr)
+
+    async def upload_file(self, source_path: Path | str, target_path: str) -> None:
+        if self._upload_exc is not None:
+            raise self._upload_exc
+        self.uploads[target_path] = Path(source_path).read_bytes()
 
     async def exec(
         self,
@@ -434,9 +442,9 @@ def test_stirrup_agent_run_trajectory_and_context(
 
     # The trajectory is also published into the conventional artifacts dir
     # so the separate verifier can read it (see _publish_trajectory).
-    assert any("/logs/artifacts/agent" in call["command"] for call in env.calls), (
-        env.calls
-    )
+    assert env.uploads == {
+        "/logs/artifacts/agent/trajectory.json": traj_path.read_bytes()
+    }
 
 
 def test_reasoning_text_omits_redacted_blocks():
@@ -462,24 +470,30 @@ def test_stirrup_publishes_trajectory_to_convention_dir(tmp_path: Path):
     (tmp_path / "trajectory.json").write_text("{}", encoding="utf-8")
     env = FakeHarborEnvironment()
     asyncio.run(agent._publish_trajectory(cast(BaseEnvironment, env)))
-    assert len(env.calls) == 1
-    command = env.calls[0]["command"]
-    assert "mkdir -p /logs/artifacts/agent" in command
-    assert "/logs/agent/trajectory.json" in command
-    assert command.rstrip().endswith("/logs/artifacts/agent/trajectory.json")
+    assert [call["command"] for call in env.calls] == ["mkdir -p /logs/artifacts/agent"]
+    assert env.uploads == {"/logs/artifacts/agent/trajectory.json": b"{}"}
 
 
-def test_stirrup_publish_failure_is_best_effort(tmp_path: Path):
-    """A publish failure (environment down, non-zero exit) must never fail
-    the agent run -- it only costs the transcript-derived diagnostics."""
+@pytest.mark.parametrize(
+    "env_kwargs",
+    [
+        {"exc": RuntimeError("environment down")},
+        {"return_code": 1, "stderr": "permission denied"},
+        {"upload_exc": RuntimeError("upload failed")},
+    ],
+)
+def test_stirrup_publish_failure_is_best_effort(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture, env_kwargs: dict[str, Any]
+):
+    """A publish failure is visible but must not abort grading the answer."""
     agent = StirrupAgent(logs_dir=tmp_path, model_name="anthropic/claude-haiku-4-5")
     (tmp_path / "trajectory.json").write_text("{}", encoding="utf-8")
-    # exec raises -> swallowed
-    down = FakeHarborEnvironment(exc=RuntimeError("environment down"))
-    asyncio.run(agent._publish_trajectory(cast(BaseEnvironment, down)))
-    # exec exits non-zero -> swallowed
-    refused = FakeHarborEnvironment(return_code=1, stderr="permission denied")
-    asyncio.run(agent._publish_trajectory(cast(BaseEnvironment, refused)))
+    env = FakeHarborEnvironment(**env_kwargs)
+
+    asyncio.run(agent._publish_trajectory(cast(BaseEnvironment, env)))
+
+    assert not env.uploads
+    assert "trajectory publish" in caplog.text
 
 
 def test_catalog_cost_none_for_unknown_model(tmp_path: Path):
