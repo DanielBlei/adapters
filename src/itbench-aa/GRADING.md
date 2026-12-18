@@ -84,7 +84,13 @@ to accept a submission.
 
 Reference for rules 1/3/4/5: <https://artificialanalysis.ai/methodology/intelligence-benchmarking#itbench-aa>.
 Rules 2, 6 and 7 are documented widenings: they accept cases where a published answer-key filter does not literally
-name the real resource it denotes. Answer keys are never rewritten.
+name the real resource it denotes. Rule 4 also accepts three Chaos Mesh names when the namespace matches:
+
+- A `Schedule` whose name is exactly the GT Schedule group ID, when the filter instead describes its target.
+- A same-kind spawned chaos resource whose name is a literal filter plus one five-character lowercase alphanumeric suffix.
+- A `Schedule` whose name contains the whole target from a simple `.*target` filter and all hyphen-delimited words of the numbered chaos group ID, excluding the final number. The target alone is not enough.
+
+Answer keys are never rewritten.
 
 ## The score
 
@@ -171,7 +177,8 @@ conditions to 1.000 (raw mean 39/40): scenario-102 has a cluster-scoped root cau
 is 0 and the raw mean is diluted, exactly the case the conditioning in
 [Diagnostic fields](#diagnostic-fields) is for. Two diagnostics are not 1.000 by definition:
 `answer_recovered_from_transcript` is 0 (the oracle writes `answer.json` directly, which is what a 0 means here)
-and `turn_count` is 0 (the oracle is not an agent turn loop).
+and `turn_count` is 0 (the oracle is not an agent turn loop). Replaying the 40 saved oracle submissions with the
+final Chaos Mesh matcher on 2026-12-18 also gave 40/40 at `reward = 1.0`.
 
 ## Root-cause source: groups vs fault[]
 

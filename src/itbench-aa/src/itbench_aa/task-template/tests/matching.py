@@ -233,6 +233,36 @@ def _service_word_token_match(name: str, patterns: list) -> bool:
     return False
 
 
+def _chaos_name_matches(
+    name: str, kind: str, group_kind: str, group_id: str | None, patterns: list
+) -> bool:
+    if name_matches_anchored(name, patterns):
+        return True
+    if kind == "schedule" and group_kind == "schedule":
+        # The filter can describe the Schedule's target rather than its name.
+        return name == group_id
+    if kind == group_kind:
+        # A Schedule spawns chaos instances with a five-character suffix.
+        # Strip one suffix only when the base name is a literal filter.
+        spawned = re.fullmatch(r"(.+)-[a-z0-9]{5}", name)
+        return spawned is not None and spawned[1] in patterns
+    if kind != "schedule" or not group_id:
+        return False
+
+    # A target filter alone does not identify the fault. Require the numbered
+    # chaos group's identity words as well, even if the Schedule reorders them.
+    identity = re.fullmatch(r"([a-z0-9]+(?:-[a-z0-9]+)*)-[0-9]+", group_id)
+    if not identity or not set(identity[1].split("-")).issubset(name.split("-")):
+        return False
+    for pattern in patterns:
+        if not isinstance(pattern, str):
+            continue
+        target = re.fullmatch(r"\.\*([a-z0-9]+(?:-[a-z0-9]+)*)", pattern)
+        if target and f"-{target[1]}-" in f"-{name}-":
+            return True
+    return False
+
+
 def entity_matches_group(name: str, kind: str, group: dict) -> bool:
     """Deterministic counterpart of AA's "Confident Match": the submitted
     entity's parsed `name` corresponds to the group's own `filter` patterns
@@ -276,11 +306,16 @@ def entity_matches_group(name: str, kind: str, group: dict) -> bool:
         return True
 
     # Chaos-family any-kind equivalence.
-    return (
-        group_kind_l in CHAOS_KINDS
-        and sub_kind_l in CHAOS_KINDS
-        and name_matches_anchored(name, patterns)
-    )
+    if group_kind_l in CHAOS_KINDS and sub_kind_l in CHAOS_KINDS:
+        group_id = group.get("id")
+        return _chaos_name_matches(
+            name,
+            sub_kind_l,
+            group_kind_l,
+            group_id if isinstance(group_id, str) else None,
+            patterns,
+        )
+    return False
 
 
 def parse_composite_entity(raw: str) -> tuple[str | None, str, str] | None:

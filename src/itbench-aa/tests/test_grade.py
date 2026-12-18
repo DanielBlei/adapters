@@ -461,6 +461,34 @@ def test_chaos_any_kind_equivalence():
         assert result["reward"] == 1.0, result
 
 
+def test_chaos_schedule_and_spawned_instance_names():
+    cases = [
+        ("web-cpu", "Schedule", ".*web", "Schedule/web-cpu", 1),
+        ("delay-shop-web-1", "NetworkChaos", ".*web", "Schedule/shop-web-delay", 1),
+        ("delay-shop-web-1", "NetworkChaos", ".*web", "Schedule/shop-web-stress", 0),
+        ("delay-shop-web-1", "NetworkChaos", ".*web", "Schedule/shop-webby-delay", 0),
+        ("split", "NetworkChaos", "split", "NetworkChaos/split-ab123", 1),
+        ("split", "NetworkChaos", "split", "NetworkChaos/split-abcdef", 0),
+        ("split", "Pod", "split", "Pod/split-ab123", 0),
+    ]
+    for group_id, kind, pattern, entity, reward in cases:
+        gt = f"""
+groups:
+  - id: {group_id}
+    kind: {kind}
+    namespace: chaos-mesh
+    filter: ['{pattern}']
+    root_cause: true
+"""
+        with tempfile.TemporaryDirectory() as td:
+            grade = _load_grade(Path(td), ground_truth_yaml=gt)
+            _write_answer(grade, _cf(f"chaos-mesh/{entity}"))
+            assert _run(grade)["reward"] == reward, entity
+            if reward:
+                _write_answer(grade, _cf(f"other-namespace/{entity}"))
+                assert _run(grade)["reward"] == 0.0, entity
+
+
 # ---------------------------------------------------------------------------
 # ConfigMap name-anchor fallback
 # ---------------------------------------------------------------------------
@@ -869,6 +897,7 @@ _TESTS = [
     test_anchored_filter_relaxes_to_bare_workload,
     test_anchored_relaxation_still_rejects_other_workloads,
     test_chaos_any_kind_equivalence,
+    test_chaos_schedule_and_spawned_instance_names,
     test_configmap_root_matches_by_name,
     test_namespace_match_correct,
     test_namespace_wrong_blocks_reward,
