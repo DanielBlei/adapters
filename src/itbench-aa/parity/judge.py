@@ -358,10 +358,12 @@ def _resolve_entity(
     ctx: dict[str, Any],
 ) -> dict[str, Any] | None:
     """Port of grade.py ``_resolve_entity`` (same semantics, incl. namespace
-    correspondence gating and preferring a root-cause-group match)."""
+    correspondence gating and preferring same-kind over workload fallback)."""
     root_targets: set[str] = ctx["root_targets"]
     scoring: dict[str, str] = ctx["scoring"]
-    first_match: dict[str, Any] | None = None
+    best_match: dict[str, Any] | None = None
+    best_priority = (False, False)
+    kind_l = kind.lower()
     for group in ctx["groups_by_id"].values():
         expected_ns = group.get("namespace")
         if (
@@ -377,11 +379,14 @@ def _resolve_entity(
             continue
         gid = group.get("id")
         rep = scoring.get(gid, gid) if isinstance(gid, str) else None
-        if rep is not None and rep in root_targets:
-            return group
-        if first_match is None:
-            first_match = group
-    return first_match
+        workload_fallback = (
+            kind_l in matching.WORKLOAD_KINDS
+            and kind_l != str(group.get("kind")).lower()
+        )
+        priority = (not workload_fallback, rep in root_targets)
+        if best_match is None or priority > best_priority:
+            best_match, best_priority = group, priority
+    return best_match
 
 
 def apply_rules(

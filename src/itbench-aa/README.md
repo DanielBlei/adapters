@@ -213,11 +213,12 @@ form; equivalently `cd src/itbench-aa && uv run itbench-aa`). Flags:
 - `--dataset-path`: an explicit local directory containing `Scenario-N/` dirs (for example a manually copied or
   subset dataset). When omitted, the dataset is obtained from HuggingFace (`--hf-repo`) with the standard
   local-cache check: `snapshot_download` reuses the cached snapshot and only fetches or updates as needed.
-- `--hf-repo` / `--hf-revision`: HuggingFace dataset repo id (default `ArtificialAnalysis/ITBench-AA`) and an
-  optional revision pin. **Always pass `--hf-revision <commit_sha>` for any run whose scores will be reported**:
-  `ground_truth.yaml` is copied verbatim from the snapshot, so an upstream edit to the answer key would silently
-  change results, and a branch name like `main` moves under you.
-- `--limit`: generate only the first N tasks
+- `--hf-repo` / `--hf-revision`: HuggingFace dataset repo id and revision. The default repo,
+  `ArtificialAnalysis/ITBench-AA`, is pinned to `76df38a82288f75ba9e41dc8c515033332497473`.
+  Pass `--hf-revision <commit_sha>` to select a different revision. For another repo, pass a commit SHA when
+  reporting scores; without a revision that repo uses its latest snapshot. `ground_truth.yaml` is copied
+  verbatim from the selected snapshot, so changing revisions can change the scores.
+- `--limit`: generate only the first N tasks; N must be a positive integer
 - `--overwrite`: overwrite existing tasks
 - `--task-ids`: only generate specific task IDs (for example `scenario-1`). For the HuggingFace download this also
   narrows the fetch to those scenarios.

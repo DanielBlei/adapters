@@ -144,16 +144,7 @@ def name_matches_strict(name: str, patterns: list) -> bool:
 # "Treat Deployment and Pod as equivalent ... when the namespace and workload
 # name correspond"). Not general leniency: claiming via this set is gated on
 # the submitted name matching the group's OWN anchored pattern.
-WORKLOAD_KINDS = frozenset(
-    {
-        "pod",
-        "replicaset",
-        "deployment",
-        "statefulset",
-        "daemonset",
-        "service",
-    }
-)
+WORKLOAD_KINDS = frozenset({"pod", "deployment"})
 
 # Chaos Mesh CRD kinds: AA's prompt treats any chaos kind as a confident
 # match for the spawned chaos resource of any kind when name and namespace
@@ -294,7 +285,7 @@ def entity_matches_group(name: str, kind: str, group: dict) -> bool:
         if _service_word_token_match(name, patterns):
             return True
 
-    # Workload equivalence (Deployment <-> Pod <-> ... <-> Service).
+    # Workload equivalence (Deployment <-> Pod).
     if (
         group_kind_l in WORKLOAD_KINDS
         and sub_kind_l in WORKLOAD_KINDS

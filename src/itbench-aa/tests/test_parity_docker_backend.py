@@ -21,8 +21,10 @@ import sys
 from pathlib import Path
 from typing import Any
 
-import docker_backend
 import parity_helpers  # noqa: F401  (installs parity/ on sys.path)
+
+# isort: split
+import docker_backend
 from docker_backend import (
     TIMEOUT_TOKEN_PREFIX,
     DockerBackend,
@@ -34,7 +36,6 @@ from docker_backend import (
     image_build,
     image_exists,
 )
-
 from itbench_aa.stirrup_runner import BackendResult
 
 

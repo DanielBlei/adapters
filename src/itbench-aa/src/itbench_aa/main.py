@@ -3,6 +3,7 @@
 import argparse
 from pathlib import Path
 
+from ._common import DEFAULT_HF_REPO, DEFAULT_HF_REVISION
 from .adapter import ITBenchAAAdapter
 
 # Default output dir: ./datasets/itbench-aa relative to the working directory
@@ -33,7 +34,7 @@ def main() -> None:
         "--limit",
         type=int,
         default=None,
-        help="Generate only the first N tasks",
+        help="Generate only the first N tasks (N must be positive)",
     )
     parser.add_argument(
         "--overwrite",
@@ -58,16 +59,18 @@ def main() -> None:
     )
     parser.add_argument(
         "--hf-repo",
-        default="ArtificialAnalysis/ITBench-AA",
+        default=DEFAULT_HF_REPO,
         help="HuggingFace dataset repo id used when no --dataset-path is given.",
     )
     parser.add_argument(
         "--hf-revision",
         default=None,
-        help="Optional revision (commit sha / tag / branch) to pin the remote "
-        "download to, for reproducible generation.",
+        help="Revision (commit SHA, tag, or branch) for the remote download. "
+        f"Defaults to {DEFAULT_HF_REVISION} for {DEFAULT_HF_REPO}.",
     )
     args = parser.parse_args()
+    if args.limit is not None and args.limit <= 0:
+        parser.error("--limit must be a positive integer")
 
     adapter = ITBenchAAAdapter(
         args.output_dir,

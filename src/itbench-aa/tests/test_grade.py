@@ -405,6 +405,48 @@ def test_workload_equiv_deployment_matches_pod_root():
         assert result["kind_match"] == 0.0, result  # matched a Pod group by identity
 
 
+def test_unaliased_service_does_not_match_pod_root():
+    gt = r"""
+groups:
+  - id: ad-pod-1
+    kind: Pod
+    namespace: otel-demo
+    filter: [ad-.*]
+    root_cause: true
+  - id: ad-service-1
+    kind: Service
+    namespace: otel-demo
+    filter: [adservice\b]
+"""
+    with tempfile.TemporaryDirectory() as td:
+        grade = _load_grade(Path(td), ground_truth_yaml=gt)
+        _write_answer(grade, _cf("otel-demo/Service/ad"))
+        result = _run(grade)
+        assert result["reward"] == 0.0, result
+        assert result["kind_match"] == 1.0, result
+
+
+def test_same_kind_pod_symptom_takes_precedence_over_deployment_root():
+    gt = """
+groups:
+  - id: checkout-deployment-1
+    kind: Deployment
+    namespace: otel-demo
+    filter: [checkout]
+    root_cause: true
+  - id: checkout-pod-1
+    kind: Pod
+    namespace: otel-demo
+    filter: [checkout-.*]
+"""
+    with tempfile.TemporaryDirectory() as td:
+        grade = _load_grade(Path(td), ground_truth_yaml=gt)
+        _write_answer(grade, _cf("otel-demo/Pod/checkout"))
+        result = _run(grade)
+        assert result["reward"] == 0.0, result
+        assert result["kind_match"] == 1.0, result
+
+
 def test_unrelated_workload_does_not_match_root():
     with tempfile.TemporaryDirectory() as td:
         grade = _load_grade(Path(td), ground_truth_yaml=UNRELATED_GT)
@@ -648,6 +690,31 @@ def test_recommended_actions_not_scored():
         result = _run(grade)
         assert result["reward"] == 1.0, result
         assert "recommended_actions" not in result, result
+
+
+def test_invalid_grading_key_leaves_no_reward():
+    for key in (None, "groups: [", "[]", "groups: invalid", "groups: []"):
+        with tempfile.TemporaryDirectory() as td:
+            grade = _load_grade(Path(td))
+            if key is None:
+                grade.GROUND_TRUTH_PATH.unlink()
+            else:
+                grade.GROUND_TRUTH_PATH.write_text(key)
+            grade.REWARD_DIR.mkdir(parents=True, exist_ok=True)
+            grade.REWARD_PATH.write_text('{"reward": 1.0}')
+            stderr = io.StringIO()
+            with contextlib.redirect_stderr(stderr):
+                assert grade.main() != 0
+            assert "failed to load ground_truth.yaml" in stderr.getvalue()
+            assert not grade.REWARD_PATH.exists()
+
+
+def test_missing_or_malformed_answer_with_valid_key_scores_zero():
+    with tempfile.TemporaryDirectory() as td:
+        grade = _load_grade(Path(td))
+        assert _run(grade)["reward"] == 0.0
+        grade.ANSWER_PATH.write_text("{")
+        assert _run(grade)["reward"] == 0.0
 
 
 # ---------------------------------------------------------------------------

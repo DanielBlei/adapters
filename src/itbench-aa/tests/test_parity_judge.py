@@ -842,7 +842,7 @@ def _rules(answer: dict[str, Any] | None) -> judge.ScoreParts:
 
 def test_rules_good_answer_and_alias_merge():
     assert _rules(_answer(["otel-demo/Pod/checkout-1"])).score == 1.0
-    # Service name in the alias group also resolves (workload equivalence),
+    # Service name in the authored alias group also resolves,
     # and predicting both members still counts once:
     assert _rules(_answer(["otel-demo/Service/checkout"])).score == 1.0
     both = _rules(_answer(["otel-demo/Pod/checkout-1", "otel-demo/Service/checkout"]))
@@ -933,6 +933,28 @@ def test_rule_kernel_matches_grade_py(tmp_path: Path):
         graded = json.loads(grade.REWARD_PATH.read_text())["reward"]
         kernel = _rules(answer).score
         assert graded == kernel, f"grade.py={graded} kernel={kernel} answer={answer}"
+
+
+def test_rule_kernel_and_grade_py_reject_unaliased_workload_symptoms(tmp_path: Path):
+    grade = _load_grade(tmp_path)
+    gt_without_aliases = GT_YAML.split("\naliases:")[0]
+    cases = [
+        (gt_without_aliases, "otel-demo/Service/checkout"),
+        (
+            gt_without_aliases.replace("kind: Pod", "kind: Deployment", 1).replace(
+                "kind: Service", "kind: Pod", 1
+            ),
+            "otel-demo/Pod/checkout",
+        ),
+    ]
+    for gt, entity in cases:
+        answer = _answer([entity])
+        grade.GROUND_TRUTH_PATH.write_text(gt)
+        grade.ANSWER_PATH.write_text(json.dumps(answer))
+        assert grade.main() == 0
+        assert json.loads(grade.REWARD_PATH.read_text())["reward"] == 0.0
+        score = judge.apply_rules(answer, judge.load_ground_truth(gt))["score"]
+        assert score.score == 0.0 and score.tp == 0 and score.fp == 1
 
 
 # ---------------------------------------------------------------------------

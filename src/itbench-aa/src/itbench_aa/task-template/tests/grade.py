@@ -30,6 +30,7 @@ import sys
 from pathlib import Path
 
 from matching import (
+    WORKLOAD_KINDS,
     build_scoring_groups,
     entity_matches_group,
     find_root_cause_groups,
@@ -320,13 +321,13 @@ def _resolve_entity(
     """Deterministic counterpart of AA's normalization judge for one entity:
     find the ground-truth group this entity confidently matches.
 
-    Namespace must correspond whenever the group declares one (AA: name and
-    namespace must correspond). When several groups match, prefer one whose
-    merged scoring group is a root-cause target, then fall back to the first
-    match in ground-truth order -- the same choice AA's judge is asked to
-    make with "explicit evidence", made deterministically here.
+    Namespace must correspond whenever the group declares one. Prefer
+    same-kind matches over cross-kind workload fallback. Within that
+    priority, prefer a merged root-cause target, then ground-truth order.
     """
-    first_match: dict | None = None
+    best_match: dict | None = None
+    best_priority = (False, False)
+    kind_l = kind.lower()
     for group in groups_by_id.values():
         expected_ns = group.get("namespace")
         if (
@@ -342,11 +343,13 @@ def _resolve_entity(
             continue
         gid = group.get("id")
         rep = scoring.get(gid, gid) if isinstance(gid, str) else None
-        if rep is not None and rep in root_targets:
-            return group
-        if first_match is None:
-            first_match = group
-    return first_match
+        workload_fallback = (
+            kind_l in WORKLOAD_KINDS and kind_l != str(group.get("kind")).lower()
+        )
+        priority = (not workload_fallback, rep in root_targets)
+        if best_match is None or priority > best_priority:
+            best_match, best_priority = group, priority
+    return best_match
 
 
 def _compute_reasoning_present(answer: dict, groups_by_id: dict[str, dict]) -> float:
@@ -469,41 +472,38 @@ def main() -> int:
     import yaml
 
     REWARD_DIR.mkdir(parents=True, exist_ok=True)
+    # A broken fixture must leave no reward file for Harbor to read.
+    REWARD_PATH.unlink(missing_ok=True)
+    try:
+        with GROUND_TRUTH_PATH.open("r") as f:
+            raw_ground_truth = yaml.safe_load(f)
+        if not isinstance(raw_ground_truth, dict):
+            raise TypeError("expected a mapping")
+        ground_truth = normalize_ground_truth(raw_ground_truth)
+        raw_groups = ground_truth.get("groups")
+        if not isinstance(raw_groups, list):
+            raise TypeError("expected a groups list")
+        groups = [g for g in raw_groups if isinstance(g, dict)]
+        groups_by_id = {g["id"]: g for g in groups if isinstance(g.get("id"), str)}
+        aliases = ground_truth.get("aliases")
+        if aliases is not None and not isinstance(aliases, list):
+            raise TypeError("expected an aliases list")
+        scoring = build_scoring_groups(groups, aliases)
+        root_groups = find_root_cause_groups(ground_truth)
+        root_targets = {
+            scoring.get(g["id"], g["id"])
+            for g in root_groups
+            if isinstance(g.get("id"), str) and g["id"].strip()
+        }
+        if not root_targets:
+            raise ValueError("no scorable root-cause groups")
+    except (OSError, TypeError, ValueError, yaml.YAMLError) as e:
+        print(f"ERROR: failed to load ground_truth.yaml: {e}", file=sys.stderr)
+        return 1
 
     answer, answer_format_valid_bool, recovered_from_transcript = load_answer()
     answer_format_valid = 1.0 if answer_format_valid_bool else 0.0
     turn_count = _count_turns()
-
-    # Load ground truth
-    ground_truth = None
-    try:
-        with GROUND_TRUTH_PATH.open("r") as f:
-            ground_truth = normalize_ground_truth(yaml.safe_load(f))
-    except Exception as e:  # noqa: BLE001
-        # any ground-truth load failure is fatal to grading; report it
-        print(f"ERROR: failed to load ground_truth.yaml: {e}", file=sys.stderr)
-        REWARD_PATH.write_text(
-            json.dumps(
-                {
-                    "reward": 0.0,
-                    "answer_format_valid": answer_format_valid,
-                    # GT unloadable: expected count genuinely unknown.
-                    "entity_count_expected": 0.0,
-                    "turn_count": turn_count,
-                }
-            )
-        )
-        return 0
-
-    groups = [g for g in (ground_truth.get("groups") or []) if isinstance(g, dict)]
-    groups_by_id = {g["id"]: g for g in groups if isinstance(g.get("id"), str)}
-    scoring = build_scoring_groups(groups, ground_truth.get("aliases"))
-    root_groups = find_root_cause_groups(ground_truth)
-    root_targets = {
-        scoring.get(g.get("id"), g.get("id"))
-        for g in root_groups
-        if isinstance(g.get("id"), str)
-    }
 
     # No answer at all
     if answer is None:
@@ -601,7 +601,7 @@ def main() -> int:
     missed_root_targets = root_targets - claims
 
     # Precision at full recall: any missed root-cause target zeroes the task.
-    if not root_targets or missed_root_targets or tp_count == 0:
+    if missed_root_targets or tp_count == 0:
         base_reward = 0.0
     else:
         base_reward = tp_count / (tp_count + fp_count)

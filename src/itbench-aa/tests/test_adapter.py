@@ -19,6 +19,7 @@ from __future__ import annotations
 import sys
 import tempfile
 from pathlib import Path
+from unittest.mock import patch
 
 ADAPTER_DIR = Path(__file__).resolve().parents[1]
 SRC_DIR = ADAPTER_DIR / "src"
@@ -27,6 +28,7 @@ if str(SRC_DIR) not in sys.path:
 
 from itbench_aa import adapter as adapter_module
 from itbench_aa.adapter import ITBenchAAAdapter
+from itbench_aa.main import main as cli_main
 from itbench_aa.runbook import _runbook_text
 from itbench_aa.scenarios import _enumerate_items
 
@@ -235,6 +237,75 @@ def test_run_narrowed_fetch_writes_narrowed_note():
         assert "All 1 valid scenario(s)" not in readme
 
 
+def test_cli_pins_default_dataset_and_accepts_revision_override():
+    for flags, revision in (
+        ([], "76df38a82288f75ba9e41dc8c515033332497473"),
+        (["--hf-revision", "other-revision"], "other-revision"),
+        (["--hf-repo", "another/dataset"], None),
+    ):
+        with (
+            patch.object(sys, "argv", ["itbench-aa", *flags]),
+            patch.object(ITBenchAAAdapter, "run", autospec=True) as run,
+        ):
+            cli_main()
+        run.assert_called_once()
+        assert run.call_args.args[0].hf_revision == revision
+
+
+def test_cli_and_adapter_reject_nonpositive_limits():
+    import contextlib
+    import io
+
+    with tempfile.TemporaryDirectory() as td:
+        out = Path(td) / "out"
+        for limit in (0, -1):
+            stderr = io.StringIO()
+            with (
+                patch.object(
+                    sys,
+                    "argv",
+                    ["itbench-aa", "--output-dir", str(out), "--limit", str(limit)],
+                ),
+                contextlib.redirect_stderr(stderr),
+            ):
+                try:
+                    cli_main()
+                except SystemExit as e:
+                    assert e.code == 2
+                else:
+                    raise AssertionError("expected the CLI to reject the limit")
+            assert "--limit must be a positive integer" in stderr.getvalue()
+            try:
+                ITBenchAAAdapter(out, limit=limit)
+            except ValueError as e:
+                assert "limit must be a positive integer" in str(e)
+            else:
+                raise AssertionError("expected the adapter to reject the limit")
+        assert not out.exists()
+
+
+def test_cli_generates_first_task_with_positive_limit():
+    with tempfile.TemporaryDirectory() as td:
+        root = Path(td)
+        dataset = _make_dataset(root / "data", numbers=(1, 2))
+        out = root / "out"
+        with patch.object(
+            sys,
+            "argv",
+            [
+                "itbench-aa",
+                "--dataset-path",
+                str(dataset),
+                "--output-dir",
+                str(out),
+                "--limit",
+                "1",
+            ],
+        ):
+            cli_main()
+        assert [path.name for path in out.glob("scenario-*")] == ["scenario-1"]
+
+
 _TESTS = [
     test_render_failure_leaves_no_partial_task,
     test_run_generates_tasks_and_cleans_stale_render_temps,
@@ -245,6 +316,9 @@ _TESTS = [
     test_runbook_partial_coverage_note,
     test_runbook_narrowed_snapshot_note,
     test_run_narrowed_fetch_writes_narrowed_note,
+    test_cli_pins_default_dataset_and_accepts_revision_override,
+    test_cli_and_adapter_reject_nonpositive_limits,
+    test_cli_generates_first_task_with_positive_limit,
 ]
 
 

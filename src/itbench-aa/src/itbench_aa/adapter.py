@@ -24,7 +24,7 @@ import sys
 import uuid
 from pathlib import Path
 
-from ._common import DEFAULT_HF_REPO, TASK_TEMPLATE_DIR
+from ._common import DEFAULT_HF_REPO, DEFAULT_HF_REVISION, TASK_TEMPLATE_DIR
 from .data_delivery import stage_input_data
 from .oracle import _oracle_answer
 from .runbook import write_runbook
@@ -62,16 +62,23 @@ class ITBenchAAAdapter:
                 resolved to local bytes before any Docker build (see
                 scenarios.resolve_dataset_root).
             hf_repo: HuggingFace dataset repo id used when dataset_path is None.
-            hf_revision: optional revision pin for the HF download.
+            hf_revision: revision for the HF download. Defaults to the pinned
+                revision for the official dataset and latest for other repos.
             **kwargs: unused, accepted for forward compatibility.
         """
+        if limit is not None and limit <= 0:
+            raise ValueError("limit must be a positive integer")
         self.output_dir = Path(output_dir)
         self.limit = limit
         self.overwrite = overwrite
         self.task_ids = task_ids
         self.dataset_path = dataset_path
         self.hf_repo = hf_repo
-        self.hf_revision = hf_revision
+        self.hf_revision = (
+            DEFAULT_HF_REVISION
+            if hf_revision is None and hf_repo == DEFAULT_HF_REPO
+            else hf_revision
+        )
 
     def run(self) -> None:
         """

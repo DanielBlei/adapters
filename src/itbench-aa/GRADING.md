@@ -21,13 +21,14 @@ Nothing here is model-based. Every step is a file read and a string comparison.
    [What counts as a correct entity](#what-counts-as-a-correct-entity). This is the deterministic equivalent of
    AA's LLM normalization judge: an entity either resolves to a ground-truth scoring group or it does not.
 5. **The grader writes `/logs/verifier/reward.json`:** the headline `reward` plus the
-   [diagnostic fields](#diagnostic-fields).
+   [diagnostic fields](#diagnostic-fields). If the grading key cannot be loaded or has no scorable root cause,
+   the grader exits without a reward file. Harbor records a verifier error, not a score of zero.
 
 **Only `contributing_factors` produces the final score.** The per-entity `reasoning`/`evidence` and the optional
 `recommended_actions` are recorded and reported, but nothing in them can raise or lower `reward`. They exist so a
 near-miss can be told apart from a complete miss when reading results, not to award partial credit.
 
-**There is no pass or fail.** Each task yields a number from 0 to 1 and the reported figure is the mean. A task
+**There is no pass or fail for a scored trial.** Each scored trial yields a number from 0 to 1 and the reported figure is the mean. A task
 where the agent found one of two root causes scores `0.0`, exactly like a task where it found nothing, which is
 why the diagnostic fields are worth reading.
 
@@ -76,11 +77,14 @@ to accept a submission.
 |---|---|---|---|
 | 1 | Same-kind fullmatch of `name` against the group's `filter` | AA "confident match: name corresponds to filter and kind" | `Pod` + `checkout-.*` matches `checkout-7d9f8c` |
 | 2 | Hash-suffix relaxation: trailing `-.*`/`-.+` stripped, so the bare workload name also matches | widening (pods carry suffixes, controllers/services don't) | filter `load-generator-.*` also matches `load-generator` |
-| 3 | Workload equivalence: Deployment↔Pod↔ReplicaSet↔StatefulSet↔DaemonSet↔Service, gated on the name matching the group's own pattern | AA "treat Deployment and Pod as equivalent when namespace and workload name correspond" | root Pod `load-generator-.*`; `Deployment/load-generator` matches |
+| 3 | Workload equivalence: Deployment↔Pod only, gated on the name matching the group's own pattern | AA "treat Deployment and Pod as equivalent when namespace and workload name correspond" | root Pod `load-generator-.*`; `Deployment/load-generator` matches |
 | 4 | Chaos equivalence: any Chaos-Mesh CRD kind (`Schedule`, `NetworkChaos`, `PodChaos`, ...) claims a chaos group of matching name+namespace | AA "a chaos-mesh/Schedule entity ... is a confident match for the spawned chaos resource of any kind" | `NetworkChaos/...-delay` matches a `Schedule` group |
 | 5 | Alias merge: `aliases[]` classes are merged into one scoring group across kinds | AA "alias groups are merged into scoring groups ... a pod and its deployment/service count as the same prediction" | naming any member of the root's alias class is correct |
 | 6 | Service-name aliasing (OTel Demo quirk): `xservice` in a filter also accepts the bare `x` segment | documented widening | filter `.*adservice` also matches `ad` |
 | 7 | Glob-selector fallback: `namespace-glob.name-glob` filters matched via `fnmatch` on the name segment | documented widening | filter `*.checkout` matches `checkout` |
+
+Same-kind matches take precedence over Deployment↔Pod fallback. Within that priority, the grader prefers a group
+that resolves to a root cause after alias merging. This does not change the existing service-name fallback in rule 6.
 
 Reference for rules 1/3/4/5: <https://artificialanalysis.ai/methodology/intelligence-benchmarking#itbench-aa>.
 Rules 2, 6 and 7 are documented widenings: they accept cases where a published answer-key filter does not literally

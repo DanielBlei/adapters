@@ -15,6 +15,7 @@ REPO_ROOT = Path(__file__).resolve().parents[4]
 
 # Default HuggingFace dataset repo adapted by this adapter.
 DEFAULT_HF_REPO = "ArtificialAnalysis/ITBench-AA"
+DEFAULT_HF_REVISION = "76df38a82288f75ba9e41dc8c515033332497473"
 
 TASK_TEMPLATE_DIR = Path(__file__).resolve().parent / "task-template"
 
