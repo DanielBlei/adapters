@@ -4,7 +4,9 @@ Reproduction runbook for the parity experiment summarized in
 [../README.md](../README.md#comparison-with-original-benchmark-parity). **Status: PASS (2026-12-18).**
 The matched experiment used Stirrup 0.2.0 and `anthropic/claude-haiku-5-5` on both sides, with GPT-5.5 medium as
 the judge. The [README parity table](../README.md#comparison-with-original-benchmark-parity) and
-[`parity_experiment.json`](../parity_experiment.json) report the results. Raw artifacts remain local pending upload.
+[`parity_experiment.json`](../parity_experiment.json) report the results.
+[Hugging Face parity PR #379](https://huggingface.co/datasets/harborframework/parity-experiments/discussions/379)
+links to the commit-pinned run evidence, checksum manifest, and offline replay instructions.
 
 ## Prerequisites
 

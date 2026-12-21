@@ -275,9 +275,9 @@ accepted a wrong namespace (`scenario-22`, Harbor run 1) or a Deployment in plac
 Harbor run 3). Two Harbor run-1 trials (`scenario-19` and `scenario-40`) did not submit an answer and scored
 zero under both graders. They are not disagreements.
 
-Harbor run 1 was regraded offline with the final matcher. Runs 2 and 3 used that matcher in their verifiers.
-The original judge verdicts and raw Harbor rewards were preserved. Raw results and cached verdicts are kept
-outside this repository for the pending parity artifact upload.
+For the December 18 results, Harbor run 1 was regraded offline with the matcher used in runs 2 and 3.
+The December 20 offline replay with the revised verifier reproduced all 480 scores. The public bundle contains
+saved submissions, verifier outputs, and cached judge verdicts.
 
 ### Oracle verification
 
@@ -317,7 +317,9 @@ staging step, cross-grading, the summarizer -- is in [parity/README.md](parity/R
 [Stirrup harness](https://github.com/ArtificialAnalysis/Stirrup) ·
 [adapter PR #14](https://github.com/harbor-framework/adapters/pull/14) ·
 [original review and oracle evidence](https://github.com/harbor-framework/harbor/pull/3403) ·
-dataset registration and Hugging Face parity artifact upload: pending.
+[Hugging Face parity PR #379](https://huggingface.co/datasets/harborframework/parity-experiments/discussions/379) ·
+[commit-pinned artifact bundle](https://huggingface.co/datasets/danielblei/itbench-aa-parity/tree/c907d54d02cd011cc0935d62defa70cb6b118772/adapters/itbench-aa) ·
+dataset registration: pending.
 
 ## Notes & Caveats
 
