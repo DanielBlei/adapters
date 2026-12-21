@@ -1058,7 +1058,7 @@ requires-dist = [
 [package.metadata.requires-dev]
 dev = [{ name = "pytest" }]
 parity = [
-    { name = "harbor", specifier = "==0.27.0" },
+    { name = "harbor", specifier = ">=0.27.0" },
     { name = "openai" },
     { name = "stirrup", extras = ["litellm"], specifier = "==0.2.0" },
 ]

@@ -10,16 +10,12 @@ for scenarios where the id's naming convention happened to line up with it.
 Where it diverged (e.g. `flagd-config-1` vs. an anchored `^flagd-config$`),
 the oracle silently scored reward=0.0. test_grade.py's synthetic ground
 truth was constructed so id and filter always agreed, so it never caught
-this. This test instead runs every scenario in the real snapshot (resolved
-via the default HF download/cache check; no Docker required, and no network
-when the snapshot is already cached locally)
-through the actual grade.py grading logic.
+this. This test runs the cached grading keys for all 40 public scenarios
+through the actual grade.py grading logic. It skips if any key is not cached
+and never downloads telemetry or needs Docker.
 
-Runnable standalone (no pytest dependency, matching this adapter's minimal
-runtime):
+Runnable standalone or with pytest:
     python3 src/itbench-aa/tests/test_oracle_end_to_end.py
-Also pytest-discoverable (test_-prefixed functions) if pytest is ever added
-to this repo's dev dependencies.
 """
 
 from __future__ import annotations
@@ -29,8 +25,11 @@ import json
 import sys
 import tempfile
 from pathlib import Path
+from unittest import SkipTest
 
 import yaml
+from huggingface_hub import snapshot_download
+from huggingface_hub.errors import LocalEntryNotFoundError
 
 ADAPTER_DIR = Path(__file__).resolve().parents[1]
 SRC_DIR = ADAPTER_DIR / "src"
@@ -41,13 +40,13 @@ if str(SRC_DIR) not in sys.path:
 
 # ruff 0.15 (pinned, CI) needs E402 suppressed here; 0.16 would call the
 # suppression unused, hence RUF100 listed alongside.
-from itbench_aa._common import matching  # noqa: E402, RUF100
-from itbench_aa.oracle import _oracle_answer  # noqa: E402, RUF100
-from itbench_aa.scenarios import (  # noqa: E402, RUF100
-    ScenarioItem,
-    _enumerate_items,
-    resolve_dataset_root,
+from itbench_aa._common import (  # noqa: E402, RUF100
+    DEFAULT_HF_REPO,
+    DEFAULT_HF_REVISION,
+    matching,
 )
+from itbench_aa.oracle import _oracle_answer  # noqa: E402, RUF100
+from itbench_aa.scenarios import ScenarioItem  # noqa: E402, RUF100
 
 
 def _load_grade(tmp_path: Path):
@@ -88,12 +87,41 @@ def _grade_oracle_answer(item, answer: dict) -> dict:
 
 
 def test_every_scenario_oracle_scores_full_reward():
-    snapshot_root = resolve_dataset_root(None)
-    items = _enumerate_items(snapshot_root)
-    assert items, f"no valid scenarios found under {snapshot_root}"
+    skip_reason = (
+        "all 40 pinned grading keys must be cached; see the README oracle check"
+    )
+    try:
+        snapshot = Path(
+            snapshot_download(
+                DEFAULT_HF_REPO,
+                repo_type="dataset",
+                revision=DEFAULT_HF_REVISION,
+                local_files_only=True,
+            )
+        )
+    except LocalEntryNotFoundError as e:
+        raise SkipTest(skip_reason) from e
+
+    numbers = {
+        int(line.removeprefix("scenario-"))
+        for line in (ADAPTER_DIR / "parity/scenarios.txt").read_text().splitlines()
+        if line.startswith("scenario-")
+    }
+    assert len(numbers) == 40, "expected all 40 public scenarios in the manifest"
+    keys = {
+        number: snapshot / "sre" / f"Scenario-{number}" / "ground_truth.yaml"
+        for number in sorted(numbers)
+    }
+    if not all(key.is_file() for key in keys.values()):
+        raise SkipTest(skip_reason)
 
     failures = []
-    for item in items:
+    for number, key in keys.items():
+        raw = yaml.safe_load(key.read_text())
+        assert isinstance(raw, dict), f"invalid grading key: {key}"
+        item = ScenarioItem(key.parent, number)
+        item.ground_truth = matching.normalize_ground_truth(raw)
+        item.root_cause_group = matching.find_root_cause_group(item.ground_truth)
         answer = _oracle_answer(item)
         result = _grade_oracle_answer(item, answer)
         if result.get("reward") != 1.0:
@@ -168,9 +196,13 @@ _TESTS = [
 
 def main() -> int:
     failures = 0
+    skips = 0
     for test in _TESTS:
         try:
             test()
+        except SkipTest as e:
+            print(f"SKIP: {test.__name__}: {e}")
+            skips += 1
         except AssertionError as e:
             print(f"FAIL: {test.__name__}: {e}")
             failures += 1
@@ -179,7 +211,7 @@ def main() -> int:
             failures += 1
         else:
             print(f"PASS: {test.__name__}")
-    print(f"\n{len(_TESTS) - failures}/{len(_TESTS)} passed")
+    print(f"\n{len(_TESTS) - failures - skips}/{len(_TESTS)} passed; {skips} skipped")
     return 1 if failures else 0
 
 

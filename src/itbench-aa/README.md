@@ -170,8 +170,7 @@ Stirrup parity agent and `claude-code` are commented-out alternatives. Generate 
 # From the repository root
 uv sync --project src/itbench-aa
 
-# Generate Harbor tasks (downloads the dataset, stages telemetry, writes task dirs).
-# For any run whose scores will be reported, add --hf-revision <commit_sha> (see Usage).
+# Generate Harbor tasks from the pinned default dataset revision (see Usage).
 uv run --project src/itbench-aa itbench-aa
 
 # Oracle smoke test via the default config (no model calls; every task must score reward = 1.0)
@@ -295,14 +294,22 @@ also 40/40 under Harbor 0.23.0 with the shared verifier, 2026-09-24). The run us
 (`verifier_environment_mode: "separate"` on every trial). Per-metric
 results are in [GRADING.md](GRADING.md#oracle-verification).
 
+The end-to-end pytest check uses cached grading keys only and skips if any are missing. To cache just the keys:
+
+```bash
+hf download ArtificialAnalysis/ITBench-AA --repo-type dataset \
+  --revision 76df38a82288f75ba9e41dc8c515033332497473 \
+  --include 'sre/Scenario-*/ground_truth.yaml'
+```
+
 ### Reproduction protocol
 
 This experiment used scenarios 1–3 for sanity, below the guide's five-task minimum. Sanity scores are not reported.
 Both sides completed one full pilot before two additional repeats, with concurrency capped at three. The three
 reported Harbor repeats are separate jobs, not one `-k 3` job. `cross_grade.py` and `summarize.py` use one
 run per job directory. Real runs need parity API keys exported per
-[adapters/parity_api_instructions.md](../parity_api_instructions.md), and generation pinned with `--hf-revision`
-(see [Usage](#usage-create-task-directories)). Everything else -- side-by-side commands for both sides, the
+[adapters/parity_api_instructions.md](../parity_api_instructions.md). Task generation defaults to the pinned
+revision in [Usage](#usage-create-task-directories). Everything else -- side-by-side commands for both sides, the
 staging step, cross-grading, the summarizer -- is in [parity/README.md](parity/README.md).
 
 **Links:** [AA methodology](https://artificialanalysis.ai/methodology/intelligence-benchmarking#itbench-aa) ·
@@ -374,20 +381,22 @@ always name the same entity. AA's published judge prompt reads the same groups; 
 - **Registry feasibility.** At roughly 31 GB of staged telemetry across the 40 tasks, the full set is likely
   impractical to register as-is. `bird_bench` hit the same constraint and registered a curated subset. Expect the
   same pattern here, to be agreed with the adapters team.
-- **Reproducibility depends on a pin.** See `--hf-revision` under [Usage](#usage-create-task-directories).
+- **Dataset revision.** The official dataset is pinned by default. If you override it, record the commit SHA
+  with the results. See [Usage](#usage-create-task-directories).
 
 ## Installation / Prerequisites
 
 Docker or Podman and a working Harbor install are assumed. Harbor is an external dependency of this
-repository: install the CLI with `uv tool install harbor`, or use the adapter's pinned copy via
-`uv run --project src/itbench-aa --group parity harbor ...` (recommended -- the parity group pins
-`harbor==0.27.0`). Two things are specific to this adapter:
+repository: install the CLI with `uv tool install harbor`, or use the parity group's locked version via
+`uv run --project src/itbench-aa --locked --group parity harbor ...`. The parity group requires Harbor 0.27.0
+or later. The lockfile selects 0.27.0, which was used for the reported runs. Two things are specific to this adapter:
 
 - **Dataset access.** By default the dataset is downloaded from HuggingFace automatically, reusing the local cache
   when present. No auth is required; the dataset is public. To pre-download manually:
 
 ```bash
-  hf download ArtificialAnalysis/ITBench-AA --repo-type dataset
+  hf download ArtificialAnalysis/ITBench-AA --repo-type dataset \
+    --revision 76df38a82288f75ba9e41dc8c515033332497473
 ```
 
 A subsequent generation run reuses that cached snapshot.
@@ -407,8 +416,8 @@ A subsequent generation run reuses that cached snapshot.
   [disk table](#usage-create-task-directories).
 - **Every trial scores 0 with `answer_format_valid = 0`.** The agent did not write a valid `/workspace/answer.json`;
   an answer given only in chat is not graded.
-- **Scores changed between runs with the same agent and model.** The dataset was not pinned; pass
-  `--hf-revision <commit_sha>`.
+- **Scores changed between runs with the same agent and model.** Check that both runs used the same dataset
+  revision and verifier. If you override the default dataset revision, pass a commit SHA to `--hf-revision`.
 
 ## Citation
 
